@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="max-w-md mx-auto">
+    <h1 class="text-2xl font-bold mb-4">ลงทะเบียน</h1>
+    <form method="POST" class="space-y-4">
+        {{ form.hidden_tag() }}
+        <div>
+            <label class="block">{{ form.username.label }}</label>
+            {{ form.username(class="w-full p-2 border rounded") }}
+        </div>
+        <div>
+            <label class="block">{{ form.password.label }}</label>
+            {{ form.password(class="w-full p-2 border rounded") }}
+        </div>
+        <div>
+            <label class="block">{{ form.char_class.label }}</label>
+            {{ form.char_class(class="w-full p-2 border rounded") }}
+        </div>
+        {{ form.submit(class="bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600") }}
+    </form>
+</div>
+{% endblock %}

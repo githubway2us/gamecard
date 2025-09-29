@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="max-w-2xl mx-auto">
+    <h1 class="text-2xl font-bold mb-4">ลีดเดอร์บอร์ด</h1>
+    <table class="w-full bg-white rounded shadow">
+        <thead>
+            <tr class="bg-gray-200">
+                <th class="p-2">อันดับ</th>
+                <th class="p-2">ชื่อผู้ใช้</th>
+                <th class="p-2">คลาส</th>
+                <th class="p-2">คะแนน</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for user in ranking %}
+                <tr>
+                    <td class="p-2">{{ loop.index }}</td>
+                    <td class="p-2">{{ user.username }}</td>
+                    <td class="p-2">{{ user.char_class }}</td>
+                    <td class="p-2">{{ user.score }}</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endblock %}

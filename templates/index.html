@@ -1,0 +1,257 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="max-w-2xl mx-auto">
+    <h1 class="text-2xl font-bold mb-4">ยินดีต้อนรับ, {{ username }}!</h1>
+    <p>คลาส: {{ user_class }}</p>
+    <div id="challenge_status" class="mt-4 text-lg font-semibold"></div>
+    <button id="startPveBtn" onclick="startPvE()" class="bg-green-500 text-white px-4 py-2 rounded hover:bg-green-600 mt-4">ต่อสู้กับศัตรู (PvE)</button>
+    
+    <!-- พื้นที่แสดงการต่อสู้ -->
+    <div class="mt-4 relative h-64 flex justify-between items-center">
+        <!-- ผู้เล่น -->
+        <div class="relative flex flex-col items-center">
+            <div id="player" class="relative w-24 h-24 bg-blue-500 rounded-full flex items-center justify-center text-white font-bold">
+                <span>{{ username }}</span>
+            </div>
+            <div class="w-24 bg-gray-300 rounded-full mt-2">
+                <div id="player_power_bar" class="bg-yellow-400 h-2 rounded-full" style="width: 100%;"></div>
+            </div>
+            <div class="text-xs mt-1 text-gray-700">พลัง: <span id="player_power">100</span></div>
+        </div>
+
+        <!-- ศัตรู -->
+        <div class="relative flex flex-col items-center">
+            <div id="enemy" class="relative w-24 h-24 bg-red-500 rounded-full flex items-center justify-center text-white font-bold">
+                <span>ศัตรู</span>
+            </div>
+            <div class="w-24 bg-gray-300 rounded-full mt-2">
+                <div id="enemy_power_bar" class="bg-yellow-400 h-2 rounded-full" style="width: 100%;"></div>
+            </div>
+            <div class="text-xs mt-1 text-gray-700">พลัง: <span id="enemy_power">100</span></div>
+        </div>
+    </div>
+    
+    <!-- ข้อมูล HP -->
+    <div class="mt-4">HP ของคุณ: <span id="player_hp">100</span></div>
+    <div class="mt-2">HP ศัตรู: <span id="enemy_hp">100</span></div>
+    
+    <!-- ปุ่มโจมตี -->
+    <div class="mt-4">
+        <button id="normalAttackBtn" onclick="attack('normal')" class="bg-green-500 text-white px-4 py-2 rounded hover:bg-green-600">โจมตีปกติ</button>
+        <button id="specialAttackBtn" onclick="attack('special')" class="bg-red-500 text-white px-4 py-2 rounded hover:bg-red-600">โจมตีพิเศษ</button>
+    </div>
+    
+    <!-- ล็อกการต่อสู้ -->
+    <div id="battle_log" class="mt-4 p-4 bg-white rounded shadow max-h-60 overflow-y-auto"></div>
+</div>
+
+<style>
+    #battle_log { scrollbar-width: thin; }
+    .disabled { background-color: gray !important; cursor: not-allowed !important; }
+    
+    .attack-effect {
+        position: absolute;
+        border-radius: 50%;
+        pointer-events: none;
+        opacity: 0.7;
+        animation: attackFade 1s ease-out forwards;
+    }
+    .normal-attack { background-color: green; width: 50px; height: 50px; }
+    .special-attack { background-color: red; width: 70px; height: 70px; }
+    .enemy-attack { background-color: darkred; width: 50px; height: 50px; }
+    
+    .damage-text {
+        position: absolute;
+        color: white;
+        font-weight: bold;
+        text-shadow: 1px 1px 2px black;
+        pointer-events: none;
+        animation: damageFloat 1.5s ease-out forwards;
+    }
+
+    @keyframes attackFade {
+        0% { opacity: 0.7; transform: scale(0.5); }
+        50% { opacity: 1; transform: scale(1); }
+        100% { opacity: 0; transform: scale(1.2); }
+    }
+    @keyframes damageFloat {
+        0% { opacity: 1; transform: translateY(0); }
+        100% { opacity: 0; transform: translateY(-50px); }
+    }
+</style>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.5/socket.io.min.js"></script>
+<script>
+    const socket = io();
+    const username = "{{ username }}";
+    let isDead = false;
+    let reviveTime = null;
+
+    socket.on('connect', () => {
+        console.log('SocketIO connected');
+        checkDeathStatus();
+    });
+
+    socket.on('connect_error', (error) => {
+        console.error('SocketIO connection error:', error);
+        document.getElementById('challenge_status').textContent = 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์';
+    });
+
+    function checkDeathStatus() {
+        socket.emit('check_death_status');
+    }
+
+    function disableFightButtons() {
+        document.getElementById('startPveBtn').classList.add('disabled');
+        document.getElementById('startPveBtn').disabled = true;
+        document.getElementById('normalAttackBtn').classList.add('disabled');
+        document.getElementById('normalAttackBtn').disabled = true;
+        document.getElementById('specialAttackBtn').classList.add('disabled');
+        document.getElementById('specialAttackBtn').disabled = true;
+    }
+
+    function enableFightButtons() {
+        document.getElementById('startPveBtn').classList.remove('disabled');
+        document.getElementById('startPveBtn').disabled = false;
+        document.getElementById('normalAttackBtn').classList.remove('disabled');
+        document.getElementById('normalAttackBtn').disabled = false;
+        document.getElementById('specialAttackBtn').classList.remove('disabled');
+        document.getElementById('specialAttackBtn').disabled = false;
+    }
+
+    function updateDeathStatus() {
+        if (isDead && reviveTime) {
+            const now = Date.now() / 1000;
+            const timeLeft = Math.max(0, reviveTime - now);
+            if (timeLeft > 0) {
+                document.getElementById('challenge_status').textContent = `คุณตาย! รอฟื้นใน ${Math.ceil(timeLeft)} วินาที`;
+                disableFightButtons();
+            } else {
+                isDead = false;
+                reviveTime = null;
+                document.getElementById('challenge_status').textContent = 'คุณฟื้นแล้ว!';
+                enableFightButtons();
+            }
+        }
+    }
+
+    socket.on('death_status', data => {
+        isDead = data.is_dead;
+        reviveTime = data.revive_time;
+        if (isDead) {
+            updateDeathStatus();
+            const interval = setInterval(() => {
+                updateDeathStatus();
+                if (!isDead) clearInterval(interval);
+            }, 1000);
+        } else {
+            enableFightButtons();
+        }
+    });
+
+    socket.on('player_died', data => {
+        isDead = true;
+        reviveTime = data.revive_time;
+        document.getElementById('battle_log').innerHTML += `<p class="text-red-600 font-bold">${data.msg}</p>`;
+        document.getElementById('challenge_status').textContent = data.msg;
+        document.getElementById('battle_log').scrollTop = document.getElementById('battle_log').scrollHeight;
+        updateDeathStatus();
+        const interval = setInterval(() => {
+            updateDeathStatus();
+            if (!isDead) clearInterval(interval);
+        }, 1000);
+    });
+
+    socket.on('player_revived', data => {
+        isDead = false;
+        reviveTime = null;
+        document.getElementById('player_hp').textContent = 100;
+        document.getElementById('challenge_status').textContent = data.msg;
+        document.getElementById('battle_log').innerHTML += `<p class="text-green-600 font-bold">${data.msg}</p>`;
+        document.getElementById('battle_log').scrollTop = document.getElementById('battle_log').scrollHeight;
+        enableFightButtons();
+    });
+
+    socket.on('hp_regen', data => {
+        document.getElementById('player_hp').textContent = data.hp;
+        document.getElementById('battle_log').innerHTML += `<p class="text-blue-600">${data.msg}</p>`;
+        document.getElementById('battle_log').scrollTop = document.getElementById('battle_log').scrollHeight;
+    });
+
+    function startPvE() {
+        if (isDead) {
+            document.getElementById('challenge_status').textContent = 'คุณตายอยู่! รอฟื้นก่อน';
+            return;
+        }
+        socket.emit('start_pve');
+    }
+
+    function attack(type) {
+        if (isDead) {
+            document.getElementById('challenge_status').textContent = 'คุณตายอยู่! รอฟื้นก่อน';
+            return;
+        }
+        socket.emit('attack_pve', { type: type });
+    }
+
+    socket.on('battle_log', data => {
+        const log = document.getElementById('battle_log');
+        log.innerHTML += `<p>${data.msg}</p>`;
+        log.scrollTop = log.scrollHeight;
+
+        if (data.msg.includes('คุณใช้ normal โจมตีศัตรู ทำ')) {
+            const damage = parseInt(data.msg.match(/ทำ (\d+) ดาเมจ/)[1]);
+            showAttackEffect('enemy', 'normal', damage);
+        } else if (data.msg.includes('คุณใช้ special โจมตีศัตรู ทำ')) {
+            const damage = parseInt(data.msg.match(/ทำ (\d+) ดาเมจ/)[1]);
+            showAttackEffect('enemy', 'special', damage);
+        } else if (data.msg.includes('ศัตรูโจมตีคุณ ทำ')) {
+            const damage = parseInt(data.msg.match(/ทำ (\d+) ดาเมจ/)[1]);
+            showAttackEffect('player', 'enemy', damage);
+        }
+    });
+
+    socket.on('hp_update', data => {
+        document.getElementById('player_hp').textContent = data.player_hp;
+        document.getElementById('enemy_hp').textContent = data.enemy_hp;
+    });
+
+    socket.on('power_update', data => {
+        document.getElementById('player_power').textContent = data.player_power;
+        document.getElementById('enemy_power').textContent = data.enemy_power;
+        document.getElementById('player_power_bar').style.width = `${data.player_power}%`;
+        document.getElementById('enemy_power_bar').style.width = `${data.enemy_power}%`;
+    });
+
+    socket.on('battle_result', data => {
+        const resultMsg = `ผล: ${data.result === 'win' ? 'คุณชนะ!' : 'คุณแพ้...'} | ทำดาเมจ: ${data.dmg_dealt} | รับดาเมจ: ${data.dmg_taken}`;
+        document.getElementById('challenge_status').textContent = resultMsg;
+        document.getElementById('battle_log').innerHTML += `<p class="font-bold text-lg">${resultMsg}</p>`;
+        document.getElementById('battle_log').scrollTop = document.getElementById('battle_log').scrollHeight;
+        alert(resultMsg);
+    });
+
+    function showAttackEffect(target, type, damage) {
+        const targetElement = document.getElementById(target);
+        const effect = document.createElement('div');
+        effect.className = `attack-effect ${type}-attack`;
+        effect.style.left = '50%';
+        effect.style.top = '50%';
+        effect.style.transform = 'translate(-50%, -50%)';
+        targetElement.appendChild(effect);
+
+        const damageText = document.createElement('div');
+        damageText.className = 'damage-text';
+        damageText.textContent = damage;
+        damageText.style.left = '50%';
+        damageText.style.top = '30%';
+        damageText.style.transform = 'translate(-50%, -50%)';
+        targetElement.appendChild(damageText);
+
+        setTimeout(() => {
+            effect.remove();
+            damageText.remove();
+        }, 1500);
+    }
+</script>
+{% endblock %}

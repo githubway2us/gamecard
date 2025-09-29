@@ -1,0 +1,47 @@
+{
+    "money": 82464521,
+    "battle_count": 228,
+    "inventory": [
+        109,
+        108,
+        107,
+        106,
+        105,
+        0
+    ],
+    "free_cards": [],
+    "deck": [
+        109,
+        108,
+        107,
+        105,
+        0
+    ],
+    "upgrades": {
+        "109": {
+            "power_boost": 302,
+            "res_boost": 315,
+            "count": 6
+        },
+        "108": {
+            "power_boost": 144,
+            "res_boost": 166,
+            "count": 3
+        },
+        "107": {
+            "power_boost": 95,
+            "res_boost": 59,
+            "count": 2
+        },
+        "106": {
+            "power_boost": 142,
+            "res_boost": 90,
+            "count": 2
+        },
+        "105": {
+            "power_boost": 43,
+            "res_boost": 55,
+            "count": 2
+        }
+    }
+}

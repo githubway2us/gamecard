@@ -1,0 +1,284 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="max-w-2xl mx-auto">
+    <h1 class="text-2xl font-bold mb-4">ท้าทายผู้เล่น, {{ username }}!</h1>
+    <div id="challenge_status" class="mt-4 text-lg font-semibold"></div>
+    <div class="mt-4">
+        <button onclick="joinQueue()" class="bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600">เข้าร่วมคิว</button>
+        <button onclick="refreshBots()" class="bg-gray-500 text-white px-4 py-2 rounded hover:bg-gray-600">รีเฟรชบอท</button>
+    </div>
+    <div class="mt-4">
+        <h2 class="text-xl font-semibold">ผู้เล่นออนไลน์</h2>
+        <ul id="online_users" class="mt-2">
+            {% for user in online_users %}
+                {% if user != username %}
+                    <li class="flex items-center justify-between py-1">
+                        <span>{{ user }}</span>
+                        <button onclick="challenge('{{ user }}')" class="bg-red-500 text-white px-2 py-1 rounded hover:bg-red-600">ท้าทาย</button>
+                    </li>
+                {% endif %}
+            {% endfor %}
+        </ul>
+    </div>
+    <div class="mt-4">
+        <h2 class="text-xl font-semibold">บอท</h2>
+        <ul id="bots" class="mt-2">
+            {% for bot in bots %}
+                <li class="flex items-center justify-between py-1">
+                    <span>{{ bot.name }} (HP: {{ bot.hp }})</span>
+                    <button onclick="challengeBot('{{ bot.name }}')" class="bg-red-500 text-white px-2 py-1 rounded hover:bg-red-600">ท้าทาย</button>
+                </li>
+            {% endfor %}
+        </ul>
+    </div>
+    <div id="battle_log" class="mt-4 p-4 bg-white rounded shadow max-h-60 overflow-y-auto"></div>
+    <div class="mt-4">HP ของคุณ: <span id="player_hp">100</span></div>
+    <div class="mt-2">HP คู่ต่อสู้: <span id="enemy_hp">100</span></div>
+    <div class="mt-4">
+        <button id="normalAttackBtn" onclick="attack('normal')" class="bg-green-500 text-white px-4 py-2 rounded hover:bg-green-600">โจมตีปกติ</button>
+        <button id="specialAttackBtn" onclick="attack('special')" class="bg-red-500 text-white px-4 py-2 rounded hover:bg-red-600">โจมตีพิเศษ</button>
+    </div>
+    <div class="mt-4">
+        <input id="chat_input" type="text" placeholder="พิมพ์ข้อความ..." class="border p-2 rounded w-full">
+        <button onclick="sendChat()" class="bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600 mt-2">ส่ง</button>
+    </div>
+</div>
+
+<!-- Modal สำหรับคำท้าต่อสู้ -->
+<div id="challenge_modal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center hidden">
+    <div class="bg-white p-6 rounded shadow-lg">
+        <h2 id="challenge_message" class="text-xl font-semibold mb-4"></h2>
+        <div class="flex justify-end space-x-4">
+            <button id="accept_btn" class="bg-green-500 text-white px-4 py-2 rounded hover:bg-green-600">ยอมรับ</button>
+            <button id="reject_btn" class="bg-red-500 text-white px-4 py-2 rounded hover:bg-red-600">ปฏิเสธ</button>
+        </div>
+    </div>
+</div>
+
+<style>
+    #battle_log { scrollbar-width: thin; }
+    .disabled { background-color: gray !important; cursor: not-allowed !important; }
+</style>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.5/socket.io.min.js"></script>
+<script>
+    const socket = io();
+    const username = "{{ username }}";
+    let isFightingBot = false;
+    let currentChallenger = null;
+    let isDead = false;
+    let reviveTime = null;
+
+    socket.on('connect', () => {
+        console.log('SocketIO connected');
+        socket.emit('join_online', username);
+        checkDeathStatus();
+    });
+    socket.on('connect_error', (error) => {
+        console.error('SocketIO connection error:', error);
+        document.getElementById('challenge_status').textContent = 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์';
+    });
+
+    function checkDeathStatus() {
+        socket.emit('check_death_status');
+    }
+
+    function disableFightButtons() {
+        document.getElementById('normalAttackBtn').classList.add('disabled');
+        document.getElementById('normalAttackBtn').disabled = true;
+        document.getElementById('specialAttackBtn').classList.add('disabled');
+        document.getElementById('specialAttackBtn').disabled = true;
+    }
+
+    function enableFightButtons() {
+        document.getElementById('normalAttackBtn').classList.remove('disabled');
+        document.getElementById('normalAttackBtn').disabled = false;
+        document.getElementById('specialAttackBtn').classList.remove('disabled');
+        document.getElementById('specialAttackBtn').disabled = false;
+    }
+
+    function updateDeathStatus() {
+        if (isDead && reviveTime) {
+            const now = Date.now() / 1000;
+            const timeLeft = Math.max(0, reviveTime - now);
+            if (timeLeft > 0) {
+                document.getElementById('challenge_status').textContent = `คุณตาย! รอฟื้นใน ${Math.ceil(timeLeft)} วินาที`;
+                disableFightButtons();
+            } else {
+                isDead = false;
+                reviveTime = null;
+                document.getElementById('challenge_status').textContent = 'คุณฟื้นแล้ว!';
+                enableFightButtons();
+            }
+        }
+    }
+
+    socket.on('death_status', data => {
+        console.log('Death status:', data);
+        isDead = data.is_dead;
+        reviveTime = data.revive_time;
+        if (isDead) {
+            updateDeathStatus();
+            const interval = setInterval(() => {
+                updateDeathStatus();
+                if (!isDead) clearInterval(interval);
+            }, 1000);
+        } else {
+            enableFightButtons();
+        }
+    });
+
+    socket.on('player_died', data => {
+        console.log('Player died:', data);
+        isDead = true;
+        reviveTime = data.revive_time;
+        document.getElementById('battle_log').innerHTML += `<p class="text-red-600 font-bold">${data.msg}</p>`;
+        document.getElementById('challenge_status').textContent = data.msg;
+        document.getElementById('battle_log').scrollTop = document.getElementById('battle_log').scrollHeight;
+        updateDeathStatus();
+        const interval = setInterval(() => {
+            updateDeathStatus();
+            if (!isDead) clearInterval(interval);
+        }, 1000);
+    });
+
+    socket.on('player_revived', data => {
+        console.log('Player revived:', data);
+        isDead = false;
+        reviveTime = null;
+        document.getElementById('player_hp').textContent = 100;
+        document.getElementById('challenge_status').textContent = data.msg;
+        document.getElementById('battle_log').innerHTML += `<p class="text-green-600 font-bold">${data.msg}</p>`;
+        document.getElementById('battle_log').scrollTop = document.getElementById('battle_log').scrollHeight;
+        enableFightButtons();
+    });
+
+    socket.on('hp_regen', data => {
+        console.log('HP regeneration:', data);
+        document.getElementById('player_hp').textContent = data.hp;
+        document.getElementById('battle_log').innerHTML += `<p class="text-blue-600">${data.msg}</p>`;
+        document.getElementById('battle_log').scrollTop = document.getElementById('battle_log').scrollHeight;
+    });
+
+    function joinQueue() {
+        if (isDead) {
+            document.getElementById('challenge_status').textContent = 'คุณตายอยู่! รอฟื้นก่อน';
+            return;
+        }
+        socket.emit('join_queue');
+    }
+
+    function challenge(opponent) {
+        if (isDead) {
+            document.getElementById('challenge_status').textContent = 'คุณตายอยู่! รอฟื้นก่อน';
+            return;
+        }
+        socket.emit('challenge', { opponent: opponent });
+    }
+
+    function challengeBot(bot_name) {
+        if (isDead) {
+            document.getElementById('challenge_status').textContent = 'คุณตายอยู่! รอฟื้นก่อน';
+            return;
+        }
+        isFightingBot = true;
+        socket.emit('challenge_bot', { bot_name: bot_name });
+    }
+
+    function attack(type) {
+        if (isDead) {
+            document.getElementById('challenge_status').textContent = 'คุณตายอยู่! รอฟื้นก่อน';
+            return;
+        }
+        if (isFightingBot) {
+            socket.emit('attack_bot', { type: type });
+        } else {
+            socket.emit('attack', { type: type });
+        }
+    }
+
+    function sendChat() {
+        const message = document.getElementById('chat_input').value;
+        if (message) {
+            socket.emit('chat_message', { message: message });
+            document.getElementById('chat_input').value = '';
+        }
+    }
+
+    socket.on('challenge_status', data => {
+        console.log('Challenge status:', data);
+        document.getElementById('challenge_status').textContent = data.msg;
+        document.getElementById('battle_log').innerHTML += `<p>${data.msg}</p>`;
+        document.getElementById('battle_log').scrollTop = document.getElementById('battle_log').scrollHeight;
+    });
+
+    socket.on('challenge_request', data => {
+        console.log('Challenge request:', data);
+        currentChallenger = data.challenger;
+        document.getElementById('challenge_message').textContent = `${data.challenger} ท้าคุณต่อสู้!`;
+        document.getElementById('challenge_modal').classList.remove('hidden');
+    });
+
+    document.getElementById('accept_btn').onclick = () => {
+        if (isDead) {
+            document.getElementById('challenge_status').textContent = 'คุณตายอยู่! รอฟื้นก่อน';
+            document.getElementById('challenge_modal').classList.add('hidden');
+            return;
+        }
+        socket.emit('accept_challenge', { challenger: currentChallenger });
+        document.getElementById('challenge_modal').classList.add('hidden');
+        enableFightButtons();
+    };
+
+    document.getElementById('reject_btn').onclick = () => {
+        socket.emit('reject_challenge', { challenger: currentChallenger });
+        document.getElementById('challenge_modal').classList.add('hidden');
+    };
+
+    socket.on('battle_log', data => {
+        console.log('Battle log:', data.msg);
+        const log = document.getElementById('battle_log');
+        log.innerHTML += `<p>${data.msg}</p>`;
+        log.scrollTop = log.scrollHeight;
+    });
+
+    socket.on('hp_update', data => {
+        console.log('Received hp_update:', data);
+        document.getElementById('player_hp').textContent = data.player_hp;
+        document.getElementById('enemy_hp').textContent = data.enemy_hp;
+    });
+
+    socket.on('battle_result', data => {
+        console.log('Battle result:', data);
+        const resultMsg = `ผล: ${data.result === 'win' ? 'คุณชนะ!' : 'คุณแพ้...'} | ทำดาเมจ: ${data.dmg_dealt} | รับดาเมจ: ${data.dmg_taken}`;
+        document.getElementById('challenge_status').textContent = resultMsg;
+        document.getElementById('battle_log').innerHTML += `<p class="font-bold text-lg">${resultMsg}</p>`;
+        document.getElementById('battle_log').scrollTop = document.getElementById('battle_log').scrollHeight;
+        isFightingBot = false;
+        alert(resultMsg);
+    });
+
+    socket.on('chat_message', data => {
+        console.log('Chat message:', data);
+        document.getElementById('battle_log').innerHTML += `<p><strong>${data.username}:</strong> ${data.message}</p>`;
+        document.getElementById('battle_log').scrollTop = document.getElementById('battle_log').scrollHeight;
+    });
+
+    socket.on('update_bots', data => {
+        console.log('Update bots:', data);
+        const botsList = document.getElementById('bots');
+        botsList.innerHTML = '';
+        data.bots.forEach(bot => {
+            const li = document.createElement('li');
+            li.className = 'flex items-center justify-between py-1';
+            li.innerHTML = `<span>${bot.name} (HP: ${bot.hp})</span>
+                            <button onclick="challengeBot('${bot.name}')" class="bg-red-500 text-white px-2 py-1 rounded hover:bg-red-600">ท้าทาย</button>`;
+            botsList.appendChild(li);
+        });
+    });
+
+    function refreshBots() {
+        socket.emit('refresh_bots');
+    }
+</script>
+{% endblock %}
